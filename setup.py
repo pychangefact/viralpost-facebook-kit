@@ -3,6 +3,7 @@
 爆款雷达加 Facebook:一个指令做完全部。
 
     python3 -X utf8 setup.py <Facebook 专页链接> [更多链接...]     安装,或加新的竞争对手
+    python3 -X utf8 setup.py <新链接> --remove <旧链接>           换掉一个竞争对手
     python3 -X utf8 setup.py undo                                 还原成 Chalette 原版
 
 可加 --repo 账号/项目名(自己有好几个爆款雷达时才需要)。
@@ -30,6 +31,7 @@ TAG, BACKUP = "chalette-original", "chalette-original-backup"
 KIT_FILES = ["sync_facebook.py", "generate_facebook_page.py", "undo_facebook.py",
              "facebook_competitors.txt", ".github/workflows/undo_facebook.yml", "docs/facebook.html"]
 TARGET = 30
+MAX_PAGES = 2  # Apify 免费额度有限
 GH = "gh"
 LOG = []
 
@@ -328,14 +330,40 @@ def wait_deploy(repo, flow, before, branch):
 
 # ---------- 指令 ----------
 
-def install(me, repo, links, keep_all=False):
-    names = good_links(links)
+def install(me, repo, links, keep_all=False, remove=""):
+    names = list(dict.fromkeys(good_links(links)))
     d, branch = clone(me, repo)
     mine = os.path.join(d, "sync_facebook.py")
     listing = os.path.join(d, "facebook_competitors.txt")
     if os.path.exists(mine) and not os.path.exists(listing):
         raise Stop("这个项目已经有另一个版本的 Facebook 功能,为了安全,什么都没有改。")
     fresh = not os.path.exists(listing)
+    lines = []
+    if not fresh:
+        with open(listing, encoding="utf-8-sig") as f:
+            lines = f.read().splitlines()
+    slug = slug_func()
+    old = [s for s in (slug(l) for l in lines if not l.strip().startswith("#")) if s]
+    if remove:
+        gone = slug(remove)
+        if gone not in old:
+            raise Stop(f"名单里没有 {remove},现在有:{'、'.join(old)}。什么都没有改。")
+        old.remove(gone)
+        with open(listing, "w", encoding="utf-8") as f:
+            f.write("\n".join([l for l in lines if l.strip().startswith("#")] + old) + "\n")
+    new = [n for n in names if n not in old]
+    room = max(0, MAX_PAGES - len(old))
+    if len(new) > room and len(new) < len(names):  # 重跑同样的指令:已经在名单里的照旧
+        say(f"最多 {MAX_PAGES} 个 Facebook 竞争对手,没有加:{'、'.join(new[room:])}")
+        names = [n for n in names if n in old] + new[:room]
+        new = new[:room]
+    if old and new and len(old) + len(new) > MAX_PAGES:
+        raise Stop(f"最多 {MAX_PAGES} 个 Facebook 竞争对手,现在已经有:{'、'.join(old)}。"
+                   "要先选一个换掉。什么都没有改。")
+    if len(new) > MAX_PAGES:
+        say(f"最多 {MAX_PAGES} 个 Facebook 竞争对手(免费额度有限),只用前 {MAX_PAGES} 个,"
+            f"没有加:{'、'.join(new[MAX_PAGES:])}")
+        names = new[:MAX_PAGES]
     if fresh:
         backup(d, repo)
     ig = posts_in(os.path.join(d, "docs", "index.html"))
@@ -436,6 +464,11 @@ def main():
         i = args.index("--repo")
         want = args[i + 1]
         del args[i:i + 2]
+    remove = ""
+    if "--remove" in args:
+        i = args.index("--remove")
+        remove = args[i + 1]
+        del args[i:i + 2]
     keep_all = "--keep-all" in args
     args = [a for a in args if a != "--keep-all"]
     if not args:
@@ -454,7 +487,7 @@ def main():
         if args[0] == "undo":
             undo(me, repo)
         else:
-            install(me, repo, args, keep_all)
+            install(me, repo, args, keep_all, remove)
     except (Stop, OSError, ValueError, KeyError) as e:
         say(f"\n停止:{e}")
         path = os.path.join(DESK, "爆款雷达-错误报告.txt")

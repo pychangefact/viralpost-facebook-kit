@@ -171,7 +171,7 @@ def main():
     exec("import re, urllib.parse\n" + src[src.index("NOT_PAGES ="):src.index("def read_list")], ns)
     list_path = os.path.join(repo, "facebook_competitors.txt")
     old = read(list_path).splitlines() if os.path.exists(list_path) else [
-        "# Facebook 竞争对手名单:一行一个。最多抓前 5 个(Apify 免费额度)"]
+        "# Facebook 竞争对手名单:一行一个。最多抓前 2 个(Apify 免费额度)"]
     names = [l.strip() for l in old if l.strip() and not l.startswith("#")]
     for link in links:
         s = ns["slug_of"](link)
@@ -190,8 +190,8 @@ def main():
     shutil.copy(os.path.join(HERE, "undo_facebook.yml"), os.path.join(flows, "undo_facebook.yml"))
     print("安装成功。改了:" + ", ".join(os.path.relpath(p, repo) for p in changes))
     print("Facebook 名单:" + ", ".join(names))
-    if len(names) > 5:
-        print(f"注意:有 {len(names)} 个专页,只会抓前 5 个。")
+    if len(names) > 2:
+        print(f"注意:有 {len(names)} 个专页,只会抓前 2 个。")
 
 
 if __name__ == "__main__":
