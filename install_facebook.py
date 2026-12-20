@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """
 把 Facebook 功能接到现有的爆款雷达。用法:
-    python3 install_facebook.py <爆款雷达项目文件夹> <Facebook 链接> [更多链接...]
+    python3 install_facebook.py <爆款雷达项目文件夹> <Facebook 链接> [更多链接...] [--keep-all] [--ig-top N]
+
+预设用课程原本的爆款公式,Instagram 那一步完全不动。下面两个是特别要求才用:
+--keep-all:Facebook 抓到的全部入库,不筛选,并往回看三年。
+--ig-top N:每个 IG 账号至少留 N 篇,并往回看三年。
 
 先检查全部要改的地方,全部找得到才动手;有一个找不到就什么都不改。
 可以重复跑。只改电脑上的文件,不会 commit 或 push。
@@ -59,6 +63,24 @@ def add_step(text, script, new_step, name):
     return nl.join(lines[:end] + body + lines[end:])
 
 
+def more_ig(text, top, name):
+    """IG 那一步加几个设定(课程程序本来就支援),让帖子少的账号也留够数量。"""
+    nl = "\r\n" if "\r\n" in text else "\n"
+    lines = text.split(nl)
+    run = [i for i, l in enumerate(lines) if re.search(r"run: python3? sync_content\.py\s*$", l)][0]
+    env = next((i for i in range(run, -1, -1) if re.match(r"^\s*(- )?env:\s*$", lines[i])
+                or (i < run and re.match(r"^\s*- ", lines[i]))), -1)
+    if env < 0 or not re.match(r"^\s*(- )?env:\s*$", lines[env]):
+        print(f"注意:{name} 的 IG 步骤没有 env,IG 设定没有改。")
+        return text
+    pad = re.match(r"^\s*", lines[env + 1]).group()
+    step = nl.join(lines[env:run])
+    add = [f'{pad}{k}: "{v}"' for k, v in (
+        ("DAYS_BACK", 1095), ("RESULTS_LIMIT", 30), ("TOP_N_PER_COMP", top),
+        ("MAX_PER_COMP", max(15, top))) if not re.search(rf"^\s*{k}:", step, re.M)]
+    return nl.join(lines[:env + 1] + add + lines[env + 1:])
+
+
 def build_step(step, pad):
     """复制产生 dashboard 那一步的 env,两页用一样的设定。"""
     env, inside, depth = [], False, 0
@@ -79,6 +101,13 @@ def main():
     if len(sys.argv) < 3:
         sys.exit(__doc__)
     repo, links = os.path.abspath(sys.argv[1]), sys.argv[2:]
+    keep_all = "--keep-all" in links
+    links = [l for l in links if l != "--keep-all"]
+    ig_top = 0
+    if "--ig-top" in links:
+        i = links.index("--ig-top")
+        ig_top = int(links[i + 1])
+        del links[i:i + 2]
     flows = os.path.join(repo, ".github", "workflows")
     for f in ("sync_content.py", "generate_dashboard.py"):
         if not os.path.exists(os.path.join(repo, f)):
@@ -127,6 +156,13 @@ def main():
             ymls[p] = add_step(ymls[p], script, step, os.path.basename(p))
         if label == "产生 dashboard" and not re.search(r"git add (docs/?|\.|-A)\s*$", ymls[p], re.M):
             stop(f"{os.path.basename(p)} 不是用「git add docs/」发布,facebook.html 不会跟着上线。")
+        if label == "抓 Instagram" and keep_all and "FB_KEEP_ALL" not in ymls[p]:
+            at = ymls[p].index("- name: Sync Facebook pages")
+            ymls[p] = ymls[p][:at] + re.sub(
+                r'^([ \t]*)DAYS_BACK: "\d+"', r'\1DAYS_BACK: "1095"' + "\n" + r'\1FB_KEEP_ALL: "1"',
+                ymls[p][at:], count=1, flags=re.M)
+        if label == "抓 Instagram" and ig_top:
+            ymls[p] = more_ig(ymls[p], ig_top, os.path.basename(p))
         changes[p] = ymls[p]
 
     # 认链接:跟 sync_facebook.py 用同一个判断
