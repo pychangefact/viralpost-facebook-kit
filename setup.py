@@ -63,6 +63,12 @@ def gh(*args, ok=False):
 
 
 def gh_json(*args):
+    # 网络偶尔断一下不要紧,自己再试
+    for wait in (5, 15, 30, 60):
+        try:
+            return json.loads(gh(*args) or "[]")
+        except (Stop, ValueError):
+            time.sleep(wait)
     return json.loads(gh(*args) or "[]")
 
 
@@ -149,7 +155,13 @@ def find_repo(want):
     if not found:
         raise Stop(f"账号 {me} 里面找不到爆款雷达项目。可能登入了别的 GitHub 账号。")
     if len(found) > 1:
-        raise Stop("找到好几个爆款雷达:" + "、".join(found) + "\n请选一个,再跑一次并加上 --repo 名字")
+        # 自动选最近有在抓资料的那一个
+        def last_sync(name):
+            runs = json.loads(gh("run", "list", "-R", name, "-L", "30", "--json",
+                                 "createdAt,name", ok=True) or "[]")
+            return max([r["createdAt"] for r in runs if "sync" in r["name"].lower()] or [""])
+        found.sort(key=last_sync, reverse=True)
+        say("找到好几个爆款雷达:" + "、".join(found) + f"\n自动选最近有在更新的:{found[0]}")
     return me, found[0]
 
 
@@ -429,6 +441,9 @@ def main():
     if not args:
         sys.exit(__doc__)
     os.makedirs(WORK, exist_ok=True)
+    if platform.system() == "Darwin":  # 跑的时候不让 Mac 自动睡觉
+        subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         if not shutil.which("git"):
             raise Stop("这台电脑没有 git。Mac 请跑 xcode-select --install,按 Install 装好再来。")
