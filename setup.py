@@ -189,7 +189,11 @@ def posts_in(path):
     if not os.path.exists(path):
         return None
     with open(path, encoding="utf-8") as f:
-        m = re.search(r'<script id="data" type="application/json">(.*?)</script>', f.read(), re.S)
+        return posts_of(f.read())
+
+
+def posts_of(html):
+    m = re.search(r'<script id="data" type="application/json">(.*?)</script>', html, re.S)
     try:
         return json.loads(m.group(1)) if m else None
     except ValueError:
@@ -418,9 +422,11 @@ def report(d, repo):
         raise Stop(f"检查不通过:IG 页 {len(ig)} 篇,Facebook 页 {len(fb)} 篇。")
     url = gh("api", f"repos/{repo}/pages", "--jq", ".html_url", ok=True).rstrip("/")
     live = False
-    for _ in range(18 if url else 0):
-        code = run("curl", "-s", "-o", os.devnull, "-w", "%{http_code}", url + "/facebook.html", ok=True)
-        if code == "200":
+    want = {p["id"] for p in fb}
+    for i in range(30 if url else 0):  # 等新版真的上线,不是只看打不打得开
+        page = posts_of(run("curl", "-sL", "-m", "30", f"{url}/facebook.html?v={int(time.time())}",
+                            ok=True))
+        if page and {p["id"] for p in page} == want:
             live = True
             break
         time.sleep(10)
